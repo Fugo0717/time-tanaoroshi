@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#EAF1EC">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<title>時間の棚卸し</title>
+<style>
+  :root{
+    --bg:#EAF1EC;
+    --surface:#FFFFFF;
+    --surface-alt:#E1EBE2;
+    --border:#CFDBD1;
+    --text:#33402F;
+    --muted:#75846E;
+    --keep:#6E9481;
+    --keep-dim:#4E7364;
+    --cut:#D98B5F;
+    --cut-dim:#B96C42;
+    --empty:#DCE5DD;
+    --gold:#C99A44;
+    --danger:#C06B5D;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; padding:0; background:var(--bg); color:var(--text);
+    font-family:-apple-system,"Hiragino Kaku Gothic ProN","Hiragino Sans",sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  body{padding-bottom:env(safe-area-inset-bottom);}
+  h1,h2,h3{font-family:"Hiragino Mincho ProN","YuMincho",serif; font-weight:600; margin:0;}
+
+  header.top{
+    position:sticky; top:0; z-index:20; background:rgba(234,241,236,0.92); backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border);
+    padding:calc(env(safe-area-inset-top) + 14px) 18px 12px;
+  }
+  header.top .row{display:flex; align-items:baseline; justify-content:space-between;}
+  header.top h1{font-size:20px; letter-spacing:.04em;}
+  header.top .sub{font-size:11px; color:var(--muted); margin-top:2px;}
+
+  nav.tabs{display:flex; gap:6px; padding:12px 14px 0; overflow-x:auto; scrollbar-width:none;}
+  nav.tabs::-webkit-scrollbar{display:none;}
+  nav.tabs button{
+    flex:0 0 auto; background:transparent; border:1px solid var(--border); color:var(--muted);
+    font-size:13px; padding:7px 14px; border-radius:20px; font-family:inherit; white-space:nowrap;
+  }
+  nav.tabs button.active{background:var(--surface-alt); color:var(--text); border-color:var(--gold);}
+
+  main{padding:16px 16px 90px;}
+  section.view{display:none;}
+  section.view.active{display:block;}
+
+  /* --- day ledger bar (signature element) --- */
+  .ledger{
+    display:flex; height:34px; border-radius:8px; overflow:hidden; border:1px solid var(--border);
+    margin:14px 0 6px;
+  }
+  .ledger .seg{flex:1; background:var(--empty); border-right:1px solid rgba(0,0,0,.25);}
+  .ledger .seg:last-child{border-right:none;}
+  .ledger .seg.keep{background:var(--keep);}
+  .ledger .seg.cut{background:var(--cut);}
+  .ledger-labels{display:flex; justify-content:space-between; font-size:10px; color:var(--muted); margin-bottom:14px;}
+
+  .legend{display:flex; gap:16px; font-size:11px; color:var(--muted); margin-bottom:6px;}
+  .legend span{display:inline-flex; align-items:center; gap:5px;}
+  .legend i{width:9px; height:9px; border-radius:2px; display:inline-block;}
+  .legend .i-keep{background:var(--keep);}
+  .legend .i-cut{background:var(--cut);}
+  .legend .i-empty{background:var(--empty);}
+
+  .daytabs{display:flex; gap:4px; margin-bottom:4px;}
+  .daytabs button{
+    flex:1; background:var(--surface); border:1px solid var(--border); color:var(--muted);
+    padding:9px 0; font-size:13px; border-radius:8px; font-family:inherit;
+  }
+  .daytabs button.active{background:var(--surface-alt); color:var(--text); border-color:var(--gold); font-weight:600;}
+
+  .hourrow{
+    display:flex; align-items:center; gap:10px; padding:9px 4px; border-bottom:1px solid var(--border);
+  }
+  .hourrow .time{width:44px; flex:0 0 auto; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums;}
+  .hourrow input[type=text]{
+    flex:1; background:transparent; border:none; color:var(--text); font-size:14px; font-family:inherit;
+    padding:6px 2px; min-width:0;
+  }
+  .hourrow input[type=text]::placeholder{color:#A6B3A1;}
+  .hourrow .cat-btns{display:flex; gap:4px; flex:0 0 auto;}
+  .cat-btn{
+    width:30px; height:30px; border-radius:8px; border:1px solid var(--border); background:var(--surface);
+    color:var(--muted); font-size:11px; font-family:inherit; display:flex; align-items:center; justify-content:center;
+  }
+  .cat-btn.on-keep{background:var(--keep); border-color:var(--keep); color:#FBFBF6;}
+  .cat-btn.on-cut{background:var(--cut); border-color:var(--cut); color:#FBFBF6;}
+
+  .card{background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:14px; box-shadow:0 2px 10px rgba(110,148,129,0.10);}
+  .card h3{font-size:14px; margin-bottom:10px; color:var(--gold);}
+  .hint{font-size:12px; color:var(--muted); line-height:1.6; margin-bottom:12px;}
+
+  .weekrow{display:flex; align-items:center; gap:10px; padding:8px 0;}
+  .weekrow .wd{width:26px; font-size:12px; color:var(--muted);}
+  .weekrow .ledger{flex:1; margin:0; height:20px;}
+  .weekrow .pct{width:64px; text-align:right; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums;}
+
+  .stat-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:4px;}
+  .stat{background:var(--surface-alt); border-radius:10px; padding:12px;}
+  .stat .num{font-size:22px; font-weight:700; font-variant-numeric:tabular-nums;}
+  .stat .lbl{font-size:11px; color:var(--muted); margin-top:2px;}
+  .stat.keep .num{color:var(--keep);}
+  .stat.cut .num{color:var(--cut);}
+
+  .list-item{
+    display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid var(--border);
+  }
+  .list-item:last-child{border-bottom:none;}
+  .list-item .chk{
+    width:20px; height:20px; border-radius:6px; border:1px solid var(--border); flex:0 0 auto; margin-top:2px;
+    display:flex; align-items:center; justify-content:center; font-size:12px; color:transparent; background:var(--surface);
+  }
+  .list-item .chk.done{background:var(--gold); border-color:var(--gold); color:#FBFBF6;}
+  .list-item .txt{flex:1; font-size:14px; line-height:1.5;}
+  .list-item .txt.done{color:var(--muted); text-decoration:line-through;}
+  .list-item .del{color:var(--danger); font-size:12px; background:none; border:none; font-family:inherit; padding:2px 4px;}
+
+  .addrow{display:flex; gap:8px; margin-top:4px;}
+  .addrow input, .addrow textarea{
+    flex:1; background:var(--surface-alt); border:1px solid var(--border); border-radius:8px;
+    color:var(--text); font-size:14px; padding:10px 12px; font-family:inherit;
+  }
+  .addrow textarea{resize:vertical; min-height:38px;}
+  .addrow button{
+    background:var(--gold); color:#FBFBF6; border:none; border-radius:8px; padding:0 16px; font-size:14px;
+    font-weight:600; font-family:inherit;
+  }
+
+  .swap-item{padding:12px 0; border-bottom:1px solid var(--border); font-size:13px; line-height:1.7;}
+  .swap-item .date{color:var(--muted); font-size:11px;}
+  .swap-item .del{float:right; color:var(--danger); background:none; border:none; font-size:11px; font-family:inherit;}
+
+  textarea.notes{
+    width:100%; background:var(--surface-alt); border:1px solid var(--border); border-radius:10px;
+    color:var(--text); font-size:14px; padding:12px; font-family:inherit; min-height:140px; line-height:1.7;
+  }
+
+  .footer-actions{display:flex; gap:8px; margin-top:18px;}
+  .footer-actions button{
+    flex:1; background:var(--surface); border:1px solid var(--border); color:var(--muted);
+    border-radius:8px; padding:10px; font-size:12px; font-family:inherit;
+  }
+
+  .toast{
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--surface-alt);
+    border:1px solid var(--gold); color:var(--text); padding:10px 18px; border-radius:20px; font-size:13px;
+    opacity:0; pointer-events:none; transition:opacity .25s; z-index:50;
+  }
+  .toast.show{opacity:1;}
+
+  .empty-state{text-align:center; color:var(--muted); font-size:13px; padding:30px 10px;}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="row">
+    <h1>時間の棚卸し</h1>
+    <span class="sub" id="weekLabel"></span>
+  </div>
+  <div class="sub">『億までの人、億からの人』— 24時間の使い方を見える化する</div>
+</header>
+
+<nav class="tabs">
+  <button data-view="log" class="active">記録</button>
+  <button data-view="summary">週間サマリー</button>
+  <button data-view="wish">やりたいことリスト</button>
+  <button data-view="swap">置き換えログ</button>
+  <button data-view="notes">ながらメモ</button>
+</nav>
+
+<main>
+
+  <!-- 記録 -->
+  <section class="view active" id="view-log">
+    <div class="daytabs" id="dayTabs"></div>
+
+    <div class="legend">
+      <span><i class="i-keep"></i>削れない</span>
+      <span><i class="i-cut"></i>削れる</span>
+      <span><i class="i-empty"></i>未記入</span>
+    </div>
+    <div class="ledger" id="dayLedger"></div>
+    <div class="ledger-labels"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+
+    <div id="hourList"></div>
+  </section>
+
+  <!-- 週間サマリー -->
+  <section class="view" id="view-summary">
+    <div class="card">
+      <h3>週の内訳</h3>
+      <div class="hint">睡眠は「削れない時間」に固定を。まずは削れない/削れるの比率をつかみましょう。</div>
+      <div id="weekLedgers"></div>
+      <div class="stat-grid" id="weekStats"></div>
+    </div>
+    <div class="card">
+      <h3>削れる時間、どこに置き換える？</h3>
+      <div class="hint">「削れる時間」を「やりたいことリスト」の項目に置き換えていきます。合計の削れる時間を見て、何を差し込めそうか考えてみましょう。</div>
+    </div>
+  </section>
+
+  <!-- やりたいことリスト -->
+  <section class="view" id="view-wish">
+    <div class="card">
+      <h3>本当はやりたいのに、できていないこと</h3>
+      <div class="hint">削れる時間が見つかったら、ここから1つ選んで差し替えます。</div>
+      <div class="addrow">
+        <input type="text" id="wishInput" placeholder="例：英会話ポッドキャスト、ビジネス書を読む">
+        <button id="wishAdd">追加</button>
+      </div>
+      <div id="wishList" style="margin-top:8px;"></div>
+    </div>
+  </section>
+
+  <!-- 置き換えログ -->
+  <section class="view" id="view-swap">
+    <div class="card">
+      <h3>トリガー置き換えログ</h3>
+      <div class="hint">「削れる時間」を迎えた瞬間、反射的に置き換えられたら記録。ゼロがプラスに変わった実績です。</div>
+      <div class="addrow" style="flex-direction:column;">
+        <input type="text" id="swapAvoid" placeholder="やりそうになったこと（例：漫画アプリを開く）">
+        <input type="text" id="swapDid" placeholder="代わりにやったこと（例：ビジネス書を読んだ）">
+        <button id="swapAdd">記録する</button>
+      </div>
+      <div id="swapList" style="margin-top:10px;"></div>
+    </div>
+  </section>
+
+  <!-- ながらメモ -->
+  <section class="view" id="view-notes">
+    <div class="card">
+      <h3>「ながら」でできないか</h3>
+      <div class="hint">削れない時間（家事・移動・入浴など）に重ねられる習慣のアイデアをメモ。例：家事をしながら英会話ポッドキャスト、ランニングしながらニュースをラジオで。</div>
+      <textarea class="notes" id="notesArea" placeholder="ながらアイデアを書き留める…"></textarea>
+    </div>
+    <div class="footer-actions">
+      <button id="exportBtn">バックアップを書き出す</button>
+      <button id="importBtn">読み込む</button>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var STORE_KEY = "timeAudit.v1";
+  var DAYS = ["月","火","水","木","金","土","日"];
+
+  function emptyDay(){
+    var arr = [];
+    for (var h=0; h<24; h++) arr.push({activity:"", cat:null});
+    return arr;
+  }
+  function defaultData(){
+    var days = {};
+    DAYS.forEach(function(d){ days[d] = emptyDay(); });
+    return { days: days, wishlist: [], swaps: [], notes: "" };
+  }
+  function load(){
+    try{
+      var raw = localStorage.getItem(STORE_KEY);
+      if(!raw) return defaultData();
+      var parsed = JSON.parse(raw);
+      var base = defaultData();
+      // merge safety
+      if(parsed.days){
+        DAYS.forEach(function(d){
+          if(parsed.days[d] && parsed.days[d].length===24) base.days[d]=parsed.days[d];
+        });
+      }
+      base.wishlist = parsed.wishlist || [];
+      base.swaps = parsed.swaps || [];
+      base.notes = parsed.notes || "";
+      return base;
+    }catch(e){ return defaultData(); }
+  }
+  var data = load();
+  function save(){
+    localStorage.setItem(STORE_KEY, JSON.stringify(data));
+  }
+
+  function toast(msg){
+    var t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    setTimeout(function(){ t.classList.remove("show"); }, 1600);
+  }
+
+  // ---- week label ----
+  (function(){
+    var now = new Date();
+    document.getElementById("weekLabel").textContent =
+      (now.getMonth()+1) + "月 第" + Math.ceil(now.getDate()/7) + "週";
+  })();
+
+  // ---- tabs (top nav) ----
+  var tabButtons = document.querySelectorAll("nav.tabs button");
+  var views = {
+    log: document.getElementById("view-log"),
+    summary: document.getElementById("view-summary"),
+    wish: document.getElementById("view-wish"),
+    swap: document.getElementById("view-swap"),
+    notes: document.getElementById("view-notes")
+  };
+  tabButtons.forEach(function(btn){
+    btn.addEventListener("click", function(){
+      tabButtons.forEach(function(b){ b.classList.remove("active"); });
+      btn.classList.add("active");
+      Object.keys(views).forEach(function(k){ views[k].classList.remove("active"); });
+      var v = btn.getAttribute("data-view");
+      views[v].classList.add("active");
+      if(v==="summary") renderSummary();
+      if(v==="wish") renderWishlist();
+      if(v==="swap") renderSwaps();
+      if(v==="notes") document.getElementById("notesArea").value = data.notes;
+    });
+  });
+
+  // ---- day tabs ----
+  var currentDay = DAYS[(new Date().getDay()+6)%7]; // Mon=0
+  var dayTabsEl = document.getElementById("dayTabs");
+  DAYS.forEach(function(d){
+    var b = document.createElement("button");
+    b.textContent = d;
+    if(d===currentDay) b.classList.add("active");
+    b.addEventListener("click", function(){
+      currentDay = d;
+      dayTabsEl.querySelectorAll("button").forEach(function(x){x.classList.remove("active");});
+      b.classList.add("active");
+      renderDay();
+    });
+    dayTabsEl.appendChild(b);
+  });
+
+  function ledgerHTML(dayArr){
+    var html = "";
+    dayArr.forEach(function(cell){
+      var cls = "seg";
+      if(cell.cat==="keep") cls += " keep";
+      else if(cell.cat==="cut") cls += " cut";
+      html += '<div class="'+cls+'"></div>';
+    });
+    return html;
+  }
+
+  function renderDay(){
+    var dayArr = data.days[currentDay];
+    document.getElementById("dayLedger").innerHTML = ledgerHTML(dayArr);
+
+    var list = document.getElementById("hourList");
+    list.innerHTML = "";
+    dayArr.forEach(function(cell, h){
+      var row = document.createElement("div");
+      row.className = "hourrow";
+
+      var time = document.createElement("div");
+      time.className = "time";
+      time.textContent = (h<10? "0"+h : h) + ":00";
+      row.appendChild(time);
+
+      var input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = "何をしていた？";
+      input.value = cell.activity;
+      input.addEventListener("input", function(){
+        cell.activity = input.value;
+        save();
+      });
+      row.appendChild(input);
+
+      var btns = document.createElement("div");
+      btns.className = "cat-btns";
+
+      var keepBtn = document.createElement("button");
+      keepBtn.className = "cat-btn" + (cell.cat==="keep" ? " on-keep" : "");
+      keepBtn.textContent = "不";
+      keepBtn.title = "削れない時間";
+      keepBtn.addEventListener("click", function(){
+        cell.cat = (cell.cat==="keep") ? null : "keep";
+        save(); renderDay();
+      });
+      btns.appendChild(keepBtn);
+
+      var cutBtn = document.createElement("button");
+      cutBtn.className = "cat-btn" + (cell.cat==="cut" ? " on-cut" : "");
+      cutBtn.textContent = "削";
+      cutBtn.title = "削れる時間";
+      cutBtn.addEventListener("click", function(){
+        cell.cat = (cell.cat==="cut") ? null : "cut";
+        save(); renderDay();
+      });
+      btns.appendChild(cutBtn);
+
+      row.appendChild(btns);
+      list.appendChild(row);
+    });
+  }
+  renderDay();
+
+  // ---- summary ----
+  function dayStats(dayArr){
+    var keep=0, cut=0, empty=0;
+    dayArr.forEach(function(c){
+      if(c.cat==="keep") keep++;
+      else if(c.cat==="cut") cut++;
+      else empty++;
+    });
+    return {keep:keep, cut:cut, empty:empty};
+  }
+  function renderSummary(){
+    var wrap = document.getElementById("weekLedgers");
+    wrap.innerHTML = "";
+    var totalKeep=0, totalCut=0, totalEmpty=0;
+    DAYS.forEach(function(d){
+      var arr = data.days[d];
+      var s = dayStats(arr);
+      totalKeep += s.keep; totalCut += s.cut; totalEmpty += s.empty;
+      var row = document.createElement("div");
+      row.className = "weekrow";
+      var pctFilled = Math.round(((s.keep+s.cut)/24)*100);
+      row.innerHTML =
+        '<div class="wd">'+d+'</div>'+
+        '<div class="ledger">'+ledgerHTML(arr)+'</div>'+
+        '<div class="pct">'+pctFilled+'%</div>';
+      wrap.appendChild(row);
+    });
+
+    var statGrid = document.getElementById("weekStats");
+    statGrid.innerHTML =
+      '<div class="stat keep"><div class="num">'+totalKeep+'h</div><div class="lbl">削れない時間（週合計）</div></div>'+
+      '<div class="stat cut"><div class="num">'+totalCut+'h</div><div class="lbl">削れる時間（週合計）</div></div>'+
+      '<div class="stat"><div class="num">'+totalEmpty+'h</div><div class="lbl">未記入</div></div>'+
+      '<div class="stat"><div class="num">'+(168-totalEmpty)+'h</div><div class="lbl">記録済み（週168h中）</div></div>';
+  }
+
+  // ---- wishlist ----
+  function renderWishlist(){
+    var wrap = document.getElementById("wishList");
+    wrap.innerHTML = "";
+    if(data.wishlist.length===0){
+      wrap.innerHTML = '<div class="empty-state">まだ何も追加されていません。<br>「削れる時間」の置き換え先を書き出してみましょう。</div>';
+      return;
+    }
+    data.wishlist.forEach(function(item, idx){
+      var row = document.createElement("div");
+      row.className = "list-item";
+      row.innerHTML =
+        '<div class="chk'+(item.done?' done':'')+'">'+(item.done?'✓':'')+'</div>'+
+        '<div class="txt'+(item.done?' done':'')+'">'+escapeHTML(item.text)+'</div>'+
+        '<button class="del">削除</button>';
+      row.querySelector(".chk").addEventListener("click", function(){
+        item.done = !item.done; save(); renderWishlist();
+      });
+      row.querySelector(".del").addEventListener("click", function(){
+        data.wishlist.splice(idx,1); save(); renderWishlist();
+      });
+      wrap.appendChild(row);
+    });
+  }
+  document.getElementById("wishAdd").addEventListener("click", function(){
+    var inp = document.getElementById("wishInput");
+    var v = inp.value.trim();
+    if(!v) return;
+    data.wishlist.push({text:v, done:false});
+    inp.value = "";
+    save(); renderWishlist();
+  });
+
+  // ---- swap log ----
+  function renderSwaps(){
+    var wrap = document.getElementById("swapList");
+    wrap.innerHTML = "";
+    if(data.swaps.length===0){
+      wrap.innerHTML = '<div class="empty-state">まだ記録がありません。<br>置き換えに成功したら記録してみましょう。</div>';
+      return;
+    }
+    data.swaps.slice().reverse().forEach(function(item){
+      var realIdx = data.swaps.indexOf(item);
+      var row = document.createElement("div");
+      row.className = "swap-item";
+      row.innerHTML =
+        '<button class="del">削除</button>'+
+        '<div class="date">'+item.date+'</div>'+
+        escapeHTML(item.avoid)+' → <strong>'+escapeHTML(item.did)+'</strong>';
+      row.querySelector(".del").addEventListener("click", function(){
+        data.swaps.splice(realIdx,1); save(); renderSwaps();
+      });
+      wrap.appendChild(row);
+    });
+  }
+  document.getElementById("swapAdd").addEventListener("click", function(){
+    var a = document.getElementById("swapAvoid");
+    var d = document.getElementById("swapDid");
+    if(!a.value.trim() || !d.value.trim()) return;
+    var now = new Date();
+    var dateStr = (now.getMonth()+1)+"/"+now.getDate()+" "+
+      (now.getHours()<10?"0":"")+now.getHours()+":"+(now.getMinutes()<10?"0":"")+now.getMinutes();
+    data.swaps.push({date:dateStr, avoid:a.value.trim(), did:d.value.trim()});
+    a.value=""; d.value="";
+    save(); renderSwaps();
+    toast("記録しました");
+  });
+
+  // ---- notes ----
+  var notesArea = document.getElementById("notesArea");
+  notesArea.addEventListener("input", function(){
+    data.notes = notesArea.value;
+    save();
+  });
+
+  // ---- export / import ----
+  document.getElementById("exportBtn").addEventListener("click", function(){
+    var json = JSON.stringify(data, null, 2);
+    if(navigator.clipboard){
+      navigator.clipboard.writeText(json).then(function(){
+        toast("クリップボードにコピーしました");
+      }).catch(function(){
+        promptFallback(json);
+      });
+    } else {
+      promptFallback(json);
+    }
+  });
+  function promptFallback(json){
+    window.prompt("以下をコピーして保存してください：", json);
+  }
+  document.getElementById("importBtn").addEventListener("click", function(){
+    var input = window.prompt("バックアップしたJSONを貼り付けてください：");
+    if(!input) return;
+    try{
+      var parsed = JSON.parse(input);
+      var base = defaultData();
+      if(parsed.days){
+        DAYS.forEach(function(d){
+          if(parsed.days[d] && parsed.days[d].length===24) base.days[d]=parsed.days[d];
+        });
+      }
+      base.wishlist = parsed.wishlist || [];
+      base.swaps = parsed.swaps || [];
+      base.notes = parsed.notes || "";
+      data = base;
+      save();
+      renderDay(); renderSummary(); renderWishlist(); renderSwaps();
+      notesArea.value = data.notes;
+      toast("読み込みました");
+    }catch(e){
+      toast("読み込みに失敗しました");
+    }
+  });
+
+  function escapeHTML(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function(){
+      navigator.serviceWorker.register('./sw.js').catch(function(){});
+    });
+  }
+})();
+</script>
+</body>
+</html>
