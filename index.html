@@ -73,6 +73,13 @@
   .legend .i-cut{background:var(--cut);}
   .legend .i-empty{background:var(--empty);}
 
+  .weeknav{display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;}
+  .weeknav button{
+    background:var(--surface); border:1px solid var(--border); color:var(--text);
+    padding:8px 12px; font-size:12px; border-radius:8px; font-family:inherit;
+  }
+  .weeknav .wn-label{font-size:13px; color:var(--muted); font-weight:600;}
+
   .daytabs{display:flex; gap:4px; margin-bottom:4px;}
   .daytabs button{
     flex:1; background:var(--surface); border:1px solid var(--border); color:var(--muted);
@@ -184,6 +191,12 @@
 
   <!-- 記録 -->
   <section class="view active" id="view-log">
+    <div class="weeknav" id="weekNavLog">
+      <button class="wn-prev">◀ 前の週</button>
+      <div class="wn-label" id="weekRangeLog"></div>
+      <button class="wn-next">次の週 ▶</button>
+    </div>
+
     <div class="daytabs" id="dayTabs"></div>
 
     <div class="legend">
@@ -199,6 +212,11 @@
 
   <!-- 週間サマリー -->
   <section class="view" id="view-summary">
+    <div class="weeknav" id="weekNavSummary">
+      <button class="wn-prev">◀ 前の週</button>
+      <div class="wn-label" id="weekRangeSummary"></div>
+      <button class="wn-next">次の週 ▶</button>
+    </div>
     <div class="card">
       <h3>週の内訳</h3>
       <div class="hint">睡眠は「削れない時間」に固定を。まずは削れない/削れるの比率をつかみましょう。</div>
@@ -258,7 +276,8 @@
 <script>
 (function(){
   "use strict";
-  var STORE_KEY = "timeAudit.v1";
+  var STORE_KEY = "timeAudit.v2";
+  var OLD_STORE_KEY = "timeAudit.v1";
   var DAYS = ["月","火","水","木","金","土","日"];
 
   function emptyDay(){
@@ -266,26 +285,82 @@
     for (var h=0; h<24; h++) arr.push({activity:"", cat:null});
     return arr;
   }
-  function defaultData(){
+  function emptyWeekDays(){
     var days = {};
     DAYS.forEach(function(d){ days[d] = emptyDay(); });
-    return { days: days, wishlist: [], swaps: [], notes: "" };
+    return days;
+  }
+  function pad2(n){ return (n<10?"0":"")+n; }
+  function toKey(date){
+    return date.getFullYear()+"-"+pad2(date.getMonth()+1)+"-"+pad2(date.getDate());
+  }
+  // Monday of the week containing `date`, at local midnight
+  function getMonday(date){
+    var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    var dow = (d.getDay()+6)%7; // Mon=0..Sun=6
+    d.setDate(d.getDate()-dow);
+    return d;
+  }
+  function addDays(date, n){
+    var d = new Date(date);
+    d.setDate(d.getDate()+n);
+    return d;
+  }
+  function weekRangeLabel(mondayDate){
+    var sunday = addDays(mondayDate, 6);
+    var mm = mondayDate.getMonth()+1, dd = mondayDate.getDate();
+    var mm2 = sunday.getMonth()+1, dd2 = sunday.getDate();
+    return mm+"/"+dd+" 〜 "+mm2+"/"+dd2;
+  }
+
+  function defaultData(){
+    return { weeks: {}, wishlist: [], swaps: [], notes: "" };
+  }
+  function ensureWeek(base, weekKey){
+    if(!base.weeks[weekKey] || !base.weeks[weekKey].days){
+      base.weeks[weekKey] = { days: emptyWeekDays() };
+    }
+    return base.weeks[weekKey];
   }
   function load(){
+    var base = defaultData();
     try{
       var raw = localStorage.getItem(STORE_KEY);
-      if(!raw) return defaultData();
-      var parsed = JSON.parse(raw);
-      var base = defaultData();
-      // merge safety
-      if(parsed.days){
-        DAYS.forEach(function(d){
-          if(parsed.days[d] && parsed.days[d].length===24) base.days[d]=parsed.days[d];
-        });
+      if(raw){
+        var parsed = JSON.parse(raw);
+        if(parsed.weeks){
+          Object.keys(parsed.weeks).forEach(function(wk){
+            var wd = parsed.weeks[wk] && parsed.weeks[wk].days;
+            if(wd){
+              var days = emptyWeekDays();
+              DAYS.forEach(function(d){
+                if(wd[d] && wd[d].length===24) days[d]=wd[d];
+              });
+              base.weeks[wk] = { days: days };
+            }
+          });
+        }
+        base.wishlist = parsed.wishlist || [];
+        base.swaps = parsed.swaps || [];
+        base.notes = parsed.notes || "";
+        return base;
       }
-      base.wishlist = parsed.wishlist || [];
-      base.swaps = parsed.swaps || [];
-      base.notes = parsed.notes || "";
+      // migrate from old single-week format if present
+      var oldRaw = localStorage.getItem(OLD_STORE_KEY);
+      if(oldRaw){
+        var oldParsed = JSON.parse(oldRaw);
+        if(oldParsed.days){
+          var mondayKey = toKey(getMonday(new Date()));
+          var days2 = emptyWeekDays();
+          DAYS.forEach(function(d){
+            if(oldParsed.days[d] && oldParsed.days[d].length===24) days2[d]=oldParsed.days[d];
+          });
+          base.weeks[mondayKey] = { days: days2 };
+        }
+        base.wishlist = oldParsed.wishlist || [];
+        base.swaps = oldParsed.swaps || [];
+        base.notes = oldParsed.notes || "";
+      }
       return base;
     }catch(e){ return defaultData(); }
   }
@@ -301,12 +376,37 @@
     setTimeout(function(){ t.classList.remove("show"); }, 1600);
   }
 
-  // ---- week label ----
-  (function(){
-    var now = new Date();
-    document.getElementById("weekLabel").textContent =
-      (now.getMonth()+1) + "月 第" + Math.ceil(now.getDate()/7) + "週";
-  })();
+  // ---- current week state ----
+  var currentMonday = getMonday(new Date());
+  var currentWeekKey = toKey(currentMonday);
+  ensureWeek(data, currentWeekKey);
+  save();
+
+  function refreshWeekLabels(){
+    var label = weekRangeLabel(currentMonday);
+    document.getElementById("weekLabel").textContent = label;
+    var rl = document.getElementById("weekRangeLog");
+    if(rl) rl.textContent = label;
+    var rs = document.getElementById("weekRangeSummary");
+    if(rs) rs.textContent = label;
+  }
+  refreshWeekLabels();
+
+  function goToWeek(newMonday){
+    currentMonday = newMonday;
+    currentWeekKey = toKey(currentMonday);
+    ensureWeek(data, currentWeekKey);
+    save();
+    refreshWeekLabels();
+    renderDay();
+    renderSummary();
+  }
+  document.querySelectorAll(".weeknav .wn-prev").forEach(function(btn){
+    btn.addEventListener("click", function(){ goToWeek(addDays(currentMonday, -7)); });
+  });
+  document.querySelectorAll(".weeknav .wn-next").forEach(function(btn){
+    btn.addEventListener("click", function(){ goToWeek(addDays(currentMonday, 7)); });
+  });
 
   // ---- tabs (top nav) ----
   var tabButtons = document.querySelectorAll("nav.tabs button");
@@ -359,7 +459,7 @@
   }
 
   function renderDay(){
-    var dayArr = data.days[currentDay];
+    var dayArr = data.weeks[currentWeekKey].days[currentDay];
     document.getElementById("dayLedger").innerHTML = ledgerHTML(dayArr);
 
     var list = document.getElementById("hourList");
@@ -427,7 +527,7 @@
     wrap.innerHTML = "";
     var totalKeep=0, totalCut=0, totalEmpty=0;
     DAYS.forEach(function(d){
-      var arr = data.days[d];
+      var arr = data.weeks[currentWeekKey].days[d];
       var s = dayStats(arr);
       totalKeep += s.keep; totalCut += s.cut; totalEmpty += s.empty;
       var row = document.createElement("div");
@@ -545,15 +645,30 @@
     try{
       var parsed = JSON.parse(input);
       var base = defaultData();
-      if(parsed.days){
-        DAYS.forEach(function(d){
-          if(parsed.days[d] && parsed.days[d].length===24) base.days[d]=parsed.days[d];
+      if(parsed.weeks){
+        Object.keys(parsed.weeks).forEach(function(wk){
+          var wd = parsed.weeks[wk] && parsed.weeks[wk].days;
+          if(wd){
+            var days = emptyWeekDays();
+            DAYS.forEach(function(d){
+              if(wd[d] && wd[d].length===24) days[d]=wd[d];
+            });
+            base.weeks[wk] = { days: days };
+          }
         });
+      } else if(parsed.days){
+        // old single-week backup
+        var days2 = emptyWeekDays();
+        DAYS.forEach(function(d){
+          if(parsed.days[d] && parsed.days[d].length===24) days2[d]=parsed.days[d];
+        });
+        base.weeks[currentWeekKey] = { days: days2 };
       }
       base.wishlist = parsed.wishlist || [];
       base.swaps = parsed.swaps || [];
       base.notes = parsed.notes || "";
       data = base;
+      ensureWeek(data, currentWeekKey);
       save();
       renderDay(); renderSummary(); renderWishlist(); renderSwaps();
       notesArea.value = data.notes;
